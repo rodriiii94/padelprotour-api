@@ -33,12 +33,13 @@ class CompetitionController extends Controller
         $this->authorize('create', Competition::class);
 
         $validated = $request->validate([
-            'type' => ['required', 'string', 'in:tournament,league'],
+            'type' => ['required', 'string', 'in:tournament,league,circuit'],
             'name' => ['required', 'string', 'max:255'],
             'venue' => ['nullable', 'string', 'max:255'],
             ...$this->dateRules($request),
             'is_private' => ['sometimes', 'boolean'],
             'double_round' => ['sometimes', 'boolean'],
+            ...$this->circuitPointsRules(),
         ]);
 
         // Ida y vuelta solo tiene sentido en una liga; en un torneo se ignora. Se fija aquí
@@ -66,13 +67,23 @@ class CompetitionController extends Controller
         $this->authorize('update', $competition);
 
         $validated = $request->validate([
-            'type' => ['sometimes', 'string', 'in:tournament,league'],
+            'type' => ['sometimes', 'string', 'in:tournament,league,circuit'],
             'name' => ['sometimes', 'string', 'max:255'],
             'venue' => ['nullable', 'string', 'max:255'],
             ...$this->dateRules($request),
             'is_private' => ['sometimes', 'boolean'],
             'double_round' => ['sometimes', 'boolean'],
+            ...$this->circuitPointsRules(),
         ]);
+
+        // Los torneos de un circuito no son categorías de liga o torneo (ni al revés): con
+        // categorías ya creadas, no se puede convertir en circuito ni dejar de serlo.
+        $type = $validated['type'] ?? $competition->type;
+        abort_if(
+            ($type === Competition::CIRCUIT_TYPE) !== $competition->isCircuit() && $competition->categories()->exists(),
+            422,
+            'No se puede cambiar a o desde circuito una competición que ya tiene categorías.'
+        );
 
         // Ida y vuelta solo tiene sentido en una liga; en un torneo se ignora.
         if (($validated['type'] ?? $competition->type) !== 'league') {
@@ -114,6 +125,23 @@ class CompetitionController extends Controller
         $competition->forceFill(['invite_token' => Str::random(32)])->save();
 
         return $competition->revealInviteTokenFor($request->user());
+    }
+
+    /**
+     * Tabla de puntos de un circuito: si se envía, con todas sus rondas.
+     *
+     * @return array<string, list<string>>
+     */
+    private function circuitPointsRules(): array
+    {
+        $rounds = array_keys(Competition::DEFAULT_CIRCUIT_POINTS);
+
+        return [
+            'circuit_points' => ['sometimes', 'nullable', 'array:'.implode(',', $rounds)],
+            ...collect($rounds)->mapWithKeys(fn (string $round) => [
+                "circuit_points.{$round}" => ['required_with:circuit_points', 'integer', 'min:0', 'max:10000'],
+            ])->all(),
+        ];
     }
 
     /**

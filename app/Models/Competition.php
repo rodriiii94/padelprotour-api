@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasCircuit;
 use Database\Factories\CompetitionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -12,10 +13,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['type', 'name', 'venue', 'start_date', 'end_date', 'organizer_id', 'registration_closes_at', 'is_private', 'invite_token', 'double_round'])]
+#[Fillable(['type', 'name', 'venue', 'start_date', 'end_date', 'organizer_id', 'registration_closes_at', 'is_private', 'invite_token', 'double_round', 'circuit_points'])]
 #[Hidden(['invite_token'])]
 class Competition extends Model
 {
+    use HasCircuit;
+
     /** @use HasFactory<CompetitionFactory> */
     use HasFactory;
 
@@ -32,6 +35,7 @@ class Competition extends Model
             'registration_closes_at' => 'datetime',
             'is_private' => 'boolean',
             'double_round' => 'boolean',
+            'circuit_points' => 'array',
             'cancelled_at' => 'datetime',
         ];
     }

@@ -74,6 +74,13 @@ class PadelMatch extends Model
 
     protected static function booted(): void
     {
+        // Si el organizador reabre un partido que se dio por retirada, deja de serlo.
+        static::saving(function (PadelMatch $match): void {
+            if ($match->isDirty('status') && $match->status !== 'completed') {
+                $match->retired_side = null;
+            }
+        });
+
         // Da igual por qué camino se confirme un resultado (lo confirma un rival, se confirma
         // solo a las 48 h o lo anota el organizador): en un cuadro el ganador pasa de ronda, y
         // con el último partido de grupos de un torneo se crea el cuadro final.
@@ -263,6 +270,32 @@ class PadelMatch extends Model
                 'winner_side' => $winnerSide,
                 'result_proposed_by' => $user->id,
                 'result_proposed_at' => now(),
+            ])->save();
+        });
+    }
+
+    /**
+     * La pareja de ese lado se retira de un partido del cuadro: gana el rival, sin sets, y pasa
+     * de ronda. Sustituye cualquier resultado propuesto.
+     *
+     * @throws ValidationException
+     */
+    public function retire(int $side): void
+    {
+        $this->ensureCompetitionNotCancelled();
+
+        if ($this->bracket_position === null) {
+            throw ValidationException::withMessages(['match' => ['Solo se puede retirar a una pareja de un partido del cuadro.']]);
+        }
+
+        DB::transaction(function () use ($side): void {
+            $this->matchSets()->delete();
+            $this->forceFill([
+                'status' => 'completed',
+                'winner_side' => 3 - $side,
+                'retired_side' => $side,
+                'result_proposed_by' => null,
+                'result_proposed_at' => null,
             ])->save();
         });
     }

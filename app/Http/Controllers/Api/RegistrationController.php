@@ -11,6 +11,9 @@ use Illuminate\Validation\Rule;
 
 class RegistrationController extends Controller
 {
+    /** Cabe el cuadro más grande (32 parejas) con margen para las pendientes, en una sola página. */
+    private const PER_PAGE = 64;
+
     public function index(Category $category)
     {
         $this->authorize('view', $category->competition);
@@ -18,7 +21,7 @@ class RegistrationController extends Controller
         return $category->registrations()
             ->with(['player:id,name', 'pair.player1:id,name', 'pair.player2:id,name'])
             ->latest()
-            ->paginate(15);
+            ->paginate(self::PER_PAGE);
     }
 
     public function store(Request $request, Category $category)
@@ -29,6 +32,7 @@ class RegistrationController extends Controller
         // sin haber visto nunca el enlace de invitación.
         $this->authorize('view', $category->competition);
         $this->authorize('create', Registration::class);
+        abort_if($category->isCircuitEvent(), 422, 'Los torneos de un circuito se inscriben en /circuit-registrations.');
 
         // Pareja fija para torneos y categorías de liga "fixed_pair" (o sin
         // modo definido); jugador individual solo para "individual_rotating".

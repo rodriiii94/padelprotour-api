@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['category_id', 'pair_id', 'player_id', 'status'])]
+#[Fillable(['category_id', 'pair_id', 'player_id', 'status', 'registered_by'])]
 class Registration extends Model
 {
     /** @use HasFactory<RegistrationFactory> */

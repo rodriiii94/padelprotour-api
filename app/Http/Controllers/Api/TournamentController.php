@@ -20,11 +20,13 @@ class TournamentController extends Controller
 
         $validated = $request->validate([
             'format' => ['required', 'string', Rule::in(Category::TOURNAMENT_FORMATS)],
-            'seeding' => ['required', 'string', 'in:draw,manual'],
+            // En un circuito el cuadro se sortea siempre.
+            'seeding' => ['required', 'string', $category->competition->isCircuit() ? 'in:draw' : 'in:draw,manual'],
             'pair_ids' => ['required_if:seeding,manual', 'nullable', 'array'],
             'pair_ids.*' => ['integer'],
         ], [
             'pair_ids.required_if' => 'Indica el orden de las parejas.',
+            ...($category->competition->isCircuit() ? ['seeding.in' => 'Los torneos de un circuito se sortean siempre.'] : []),
         ]);
 
         $category->createTournament(

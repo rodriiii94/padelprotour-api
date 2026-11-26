@@ -41,8 +41,14 @@ trait HasTournament
      */
     public function createTournament(string $format, ?array $seededPairIds): void
     {
-        if ($this->competition->type !== 'tournament') {
+        $isCircuit = $this->competition->isCircuit();
+
+        if ($this->competition->type !== 'tournament' && ! $isCircuit) {
             throw ValidationException::withMessages(['tournament' => ['El cuadro es para torneos; en las ligas se usa el calendario y el playoff.']]);
+        }
+
+        if ($isCircuit && ($format !== 'elimination' || $seededPairIds !== null)) {
+            throw ValidationException::withMessages(['format' => ['Los torneos de un circuito se juegan con un cuadro de eliminación sorteado.']]);
         }
 
         if ($this->phases()->exists()) {
@@ -50,13 +56,15 @@ trait HasTournament
         }
 
         $confirmed = $this->registrations()->where('status', 'confirmed')->whereNotNull('pair_id')->orderBy('id')->pluck('pair_id');
-        $minimum = self::TOURNAMENT_MIN_PAIRS[$format];
+        $minimum = $isCircuit ? self::CIRCUIT_MIN_PAIRS : self::TOURNAMENT_MIN_PAIRS[$format];
 
         if ($confirmed->count() < $minimum || $confirmed->count() > self::BRACKET_MAX_PAIRS) {
             throw ValidationException::withMessages(['format' => [
-                $format === 'groups'
+                $isCircuit
+                    ? "El torneo necesita entre {$minimum} y ".self::BRACKET_MAX_PAIRS." parejas confirmadas (hay {$confirmed->count()})."
+                    : ($format === 'groups'
                     ? "La fase de grupos necesita entre {$minimum} y ".self::BRACKET_MAX_PAIRS." parejas confirmadas (hay {$confirmed->count()})."
-                    : "La eliminación directa necesita entre {$minimum} y ".self::BRACKET_MAX_PAIRS." parejas confirmadas (hay {$confirmed->count()}).",
+                    : "La eliminación directa necesita entre {$minimum} y ".self::BRACKET_MAX_PAIRS." parejas confirmadas (hay {$confirmed->count()})."),
             ]]);
         }
 

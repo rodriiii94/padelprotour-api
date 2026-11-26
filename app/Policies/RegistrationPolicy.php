@@ -50,7 +50,8 @@ class RegistrationPolicy
      * Determine whether the user can delete the model.
      *
      * El organizador puede retirar cualquier inscripción; el propio
-     * inscrito solo puede retirarse mientras siga "pending".
+     * inscrito solo puede retirarse mientras siga "pending" (en un
+     * circuito, mientras no haya cuadro).
      */
     public function delete(User $user, Registration $registration): bool
     {
@@ -58,7 +59,12 @@ class RegistrationPolicy
             return true;
         }
 
-        return $registration->status === 'pending' && $this->isRegistrant($user, $registration);
+        // En un torneo de circuito, cualquiera de la pareja puede borrarse (o rechazar la
+        // invitación) hasta que se sortea el cuadro.
+        $canWithdraw = $registration->status === 'pending'
+            || ($registration->category->isCircuitEvent() && ! $registration->category->phases()->exists());
+
+        return $canWithdraw && $this->isRegistrant($user, $registration);
     }
 
     private function isRegistrant(User $user, Registration $registration): bool

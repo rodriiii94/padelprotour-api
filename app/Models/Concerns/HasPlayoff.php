@@ -228,6 +228,7 @@ trait HasPlayoff
                     'match_id' => $match?->id,
                     'status' => $match?->status,
                     'winner_side' => $isBye ? 1 : ($match?->status === 'completed' ? $match->winner_side : null),
+                    'retired_side' => $match?->retired_side,
                     'scheduled_at' => $match?->scheduled_at,
                     'score' => $match ? $this->bracketScore($match) : null,
                     'sides' => match (true) {

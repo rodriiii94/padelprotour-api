@@ -32,6 +32,11 @@ tags:
     description: Tournament draws (knockout, or groups then knockout).
   - name: Playoff
     description: Optional knockout rounds at the end of a fixed-pair league.
+  - name: Circuit
+    description: >-
+      Circuits (Premier Padel style): each category is an event (torneo) with its own
+      registration deadline and a random knockout draw; players score points by the furthest
+      round reached and an overall per-player ranking adds them up.
   - name: Chat Messages
 
 paths:
@@ -1572,6 +1577,109 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
+  /competitions/{competition}/circuit:
+    parameters:
+      - $ref: "#/components/parameters/CompetitionId"
+    get:
+      tags: [Circuit]
+      summary: A circuit's points table, its events with their status, and the overall ranking
+      description: >-
+        404 unless the competition is a circuit. Points are computed on the fly from the
+        brackets: each player gets the points of the furthest round their pair reached
+        (winning a match or a bye counts as reaching the next round; rounds before the round
+        of 16 score `participation`), doubled in `major` and `final` events. Ties: more events
+        won, best single result, more events played, then name.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CircuitOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /categories/{category}/circuit-registrations:
+    parameters:
+      - $ref: "#/components/parameters/CategoryId"
+    post:
+      tags: [Circuit]
+      summary: Enter a circuit event with a partner
+      description: >-
+        Circuit events only (POST /categories/{category}/registrations rejects them). The
+        caller enters with `partner_id`; the pair is reused or created and the entry stays
+        `pending` until the partner accepts it. The organizer may also send `player_id` to
+        enter any two players, confirmed straight away. 422 once the deadline has passed or the
+        draw is made, if either player is already in another pair of the event, or, in the
+        Master Final, if either player is not within the top `final_qualifiers` of the ranking.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [partner_id]
+              properties:
+                partner_id: { type: integer }
+                player_id: { type: integer, description: "Organizer only; defaults to the caller." }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /registrations/{registration}/accept:
+    parameters:
+      - $ref: "#/components/parameters/RegistrationId"
+    post:
+      tags: [Circuit]
+      summary: The invited partner accepts a pending circuit entry
+      description: Only the pair member who did not make the entry, while it is pending and before the draw. Declining is DELETE /registrations/{registration}.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /matches/{match}/retirement:
+    parameters:
+      - $ref: "#/components/parameters/MatchId"
+    post:
+      tags: [Circuit]
+      summary: Mark a pair as retired from a bracket match (organizer only)
+      description: >-
+        Bracket matches only (playoffs, tournaments and circuit events). The match is completed
+        with no sets, the other side wins and advances, and `retired_side` is set. Same
+        restrictions as entering a result (not once the winner has advanced). Reopening the
+        match (status back to scheduled) clears the retirement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [side]
+              properties:
+                side: { type: integer, enum: [1, 2] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Match" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   /categories/{category}/rankings:
     parameters:
       - $ref: "#/components/parameters/CategoryId"
@@ -1920,7 +2028,7 @@ components:
 
     CompetitionType:
       type: string
-      enum: [tournament, league]
+      enum: [tournament, league, circuit]
 
     CompetitionInput:
       type: object
@@ -1945,6 +2053,12 @@ components:
             /categories/{category}/round-robin schedules every pair against
             each other twice — a return leg with sides swapped follows the
             same number of matchdays.
+        circuit_points:
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/CircuitPointsTable"
+          nullable: true
+          description: Circuits only. Null means the default table (100/60/35/20/10/5). The type cannot change to or from circuit once the competition has categories.
 
     Competition:
       allOf:
@@ -1985,6 +2099,9 @@ components:
         match_format: { type: string, nullable: true, example: "3 sets, super tie-break" }
         slots: { type: integer, nullable: true, minimum: 1 }
         registration_mode: { $ref: "#/components/schemas/RegistrationMode" }
+        circuit_tier: { type: string, enum: [regular, major, final], description: "Required in circuits, prohibited elsewhere. `major` and `final` double the points. A `final` (one per circuit) can only be created once every other event has a champion." }
+        registration_closes_at: { type: string, format: date-time, description: "Required in circuits, prohibited elsewhere: end of the event's registration." }
+        final_qualifiers: { type: integer, nullable: true, minimum: 2, description: "Master Final only (default 16): how many top-ranked players may enter. Raise it to let the next ones in." }
 
     Category:
       allOf:
@@ -2011,6 +2128,7 @@ components:
         pair_id: { type: integer, nullable: true }
         player_id: { type: integer, nullable: true }
         status: { $ref: "#/components/schemas/RegistrationStatus" }
+        registered_by: { type: integer, nullable: true, description: "Who made the entry; in a circuit event the other pair member accepts it." }
         pair:
           allOf:
             - $ref: "#/components/schemas/Pair"
@@ -2072,6 +2190,7 @@ components:
             phase_id: { type: integer }
             status: { $ref: "#/components/schemas/MatchStatus" }
             winner_side: { type: integer, enum: [1, 2], nullable: true }
+            retired_side: { type: integer, enum: [1, 2], nullable: true, description: "Side that retired (POST /matches/{match}/retirement); the other won without sets." }
             bracket_position: { type: integer, nullable: true, description: "Slot in its playoff round (0, 1, ...); null outside a playoff." }
             result_proposed_by: { type: integer, nullable: true, description: "Player who proposed the result while status is pending_validation; null otherwise." }
             club: { type: string, nullable: true, description: "Club where the court is booked. Set via PUT /matches/{match}/booking." }
@@ -2110,6 +2229,55 @@ components:
         player2_id: { type: integer }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+
+    CircuitPointsTable:
+      type: object
+      required: [champion, final, semifinal, quarterfinal, round_of_16, participation]
+      properties:
+        champion: { type: integer, minimum: 0, maximum: 10000, example: 100 }
+        final: { type: integer, minimum: 0, maximum: 10000, example: 60 }
+        semifinal: { type: integer, minimum: 0, maximum: 10000, example: 35 }
+        quarterfinal: { type: integer, minimum: 0, maximum: 10000, example: 20 }
+        round_of_16: { type: integer, minimum: 0, maximum: 10000, example: 10 }
+        participation: { type: integer, minimum: 0, maximum: 10000, example: 5, description: "Rounds before the round of 16." }
+
+    CircuitOverview:
+      type: object
+      properties:
+        points_table: { $ref: "#/components/schemas/CircuitPointsTable" }
+        final_qualifiers: { type: integer, description: "Places in the Master Final (16 until one is created)." }
+        events:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              circuit_tier: { type: string, enum: [regular, major, final] }
+              registration_closes_at: { type: string, format: date-time, nullable: true }
+              final_qualifiers: { type: integer, nullable: true }
+              status: { type: string, enum: [registration_open, registration_closed, in_play, finished] }
+              confirmed_pairs: { type: integer }
+              champion: { type: string, nullable: true, description: "Winning pair's name once the final is confirmed." }
+        standings:
+          type: array
+          items:
+            type: object
+            properties:
+              position: { type: integer }
+              player: { $ref: "#/components/schemas/PublicUserSummary" }
+              points: { type: integer }
+              played: { type: integer, description: Events played. }
+              won: { type: integer, description: Events won. }
+              best: { type: integer, description: Best single-event points. }
+              results:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    category_id: { type: integer }
+                    points: { type: integer }
+                    result: { type: string, enum: [champion, final, semifinal, quarterfinal, round_of_16, participation] }
 
     TournamentOverview:
       type: object
@@ -2181,6 +2349,7 @@ components:
                     match_id: { type: integer, nullable: true, description: "Null until both qualifiers are known." }
                     status: { allOf: [{ $ref: "#/components/schemas/MatchStatus" }], nullable: true }
                     winner_side: { type: integer, enum: [1, 2], nullable: true, description: "Once the result is confirmed." }
+                    retired_side: { type: integer, enum: [1, 2], nullable: true, description: "Side that retired; score is then null." }
                     scheduled_at: { type: string, format: date-time, nullable: true }
                     score: { type: string, nullable: true, description: "Side 1 games first, e.g. \"6-3 7-5\"." }
                     sides:
