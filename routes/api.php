@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\PlayoffController;
 use App\Http\Controllers\Api\RankingController;
 use App\Http\Controllers\Api\RegistrationController;
 use App\Http\Controllers\Api\RoundRobinController;
+use App\Http\Controllers\Api\TournamentController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -69,6 +70,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/categories/{category}/playoff', [PlayoffController::class, 'show']);
     Route::post('/categories/{category}/playoff', [PlayoffController::class, 'store']);
     Route::delete('/categories/{category}/playoff', [PlayoffController::class, 'destroy']);
+    Route::get('/categories/{category}/tournament', [TournamentController::class, 'show']);
+    Route::post('/categories/{category}/tournament', [TournamentController::class, 'store']);
+    Route::delete('/categories/{category}/tournament', [TournamentController::class, 'destroy']);
     Route::apiResource('matches.sets', MatchSetController::class)->shallow();
     Route::get('/matches/{match}/messages', [MatchMessageController::class, 'index']);
     Route::post('/matches/{match}/messages', [MatchMessageController::class, 'store'])->middleware('throttle:60,1');

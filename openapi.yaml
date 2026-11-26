@@ -28,6 +28,8 @@ tags:
   - name: Match Sets
   - name: Matchday Pairings
   - name: Rankings
+  - name: Tournament
+    description: Tournament draws (knockout, or groups then knockout).
   - name: Playoff
     description: Optional knockout rounds at the end of a fixed-pair league.
   - name: Chat Messages
@@ -1508,6 +1510,68 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationError" }
 
+  /categories/{category}/tournament:
+    parameters:
+      - $ref: "#/components/parameters/CategoryId"
+    get:
+      tags: [Tournament]
+      summary: The tournament's groups (with standings) and its knockout bracket
+      description: >-
+        404 until the draw is made. `bracket` is null in a groups tournament until every
+        group match has a confirmed result; it is the same object as GET /categories/{category}/playoff.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TournamentOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Tournament]
+      summary: Make the draw of a tournament category (organizer only)
+      description: >-
+        Tournament competitions only, before any phase exists. `elimination`: a single-match
+        knockout from the first round (2-32 pairs); when the count is not a power of two the
+        best seeds get byes into the second round. `groups` (4-32 pairs): groups of 3 or 4
+        filled snake-style by seed, each a round robin; when the last group match is confirmed
+        the knockout is created with the top 2 of each group, group winners seeded first and
+        crossed so no first-round match repeats a group. Seeds come from a random draw
+        (`seeding: draw`) or from `pair_ids` in order (`seeding: manual`, every confirmed pair
+        exactly once). Results work like any match and the final's winner is the champion.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format, seeding]
+              properties:
+                format: { type: string, enum: [elimination, groups] }
+                seeding: { type: string, enum: [draw, manual] }
+                pair_ids:
+                  type: array
+                  items: { type: integer }
+                  description: Required with seeding=manual. Confirmed pair ids, best seed first.
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TournamentOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Tournament]
+      summary: Undo the draw while no match has a result (organizer only)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
   /categories/{category}/rankings:
     parameters:
       - $ref: "#/components/parameters/CategoryId"
@@ -1929,6 +1993,9 @@ components:
           properties:
             id: { type: integer }
             competition_id: { type: integer }
+            tournament_format: { type: string, enum: [elimination, groups], nullable: true, description: "Set by the tournament draw; null for leagues and before the draw." }
+            bracket_seeds: { type: array, items: { type: integer }, nullable: true, description: "Pair ids of the knockout bracket in seed order, once it exists." }
+            draw_seeds: { type: array, items: { type: integer }, nullable: true, description: "Tournaments: every pair in draw order (seed 1 first). Breaks full ties in group tables." }
             created_at: { type: string, format: date-time }
             updated_at: { type: string, format: date-time }
 
@@ -2044,6 +2111,41 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
+    TournamentOverview:
+      type: object
+      properties:
+        format: { type: string, enum: [elimination, groups] }
+        groups:
+          type: array
+          description: Empty for elimination tournaments.
+          items:
+            type: object
+            properties:
+              phase_id: { type: integer }
+              name: { type: string, description: "Grupo A, Grupo B, ..." }
+              standings:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    position: { type: integer }
+                    pair_id: { type: integer }
+                    name: { type: string, description: "Pair name, or its two players as \"A / B\"." }
+                    pair_name: { type: string, nullable: true, description: "The pair's own name, if it has one." }
+                    players: { type: array, items: { type: string }, description: "The two players' names." }
+                    points: { type: integer }
+                    played: { type: integer }
+                    won: { type: integer }
+                    lost: { type: integer }
+                    sets_won: { type: integer }
+                    sets_lost: { type: integer }
+                    games_won: { type: integer }
+                    games_lost: { type: integer }
+                    qualifies: { type: boolean, description: "Top 2 of the group." }
+        bracket:
+          allOf: [{ $ref: "#/components/schemas/PlayoffBracket" }]
+          nullable: true
+
     PlayoffSide:
       type: object
       description: A pair in a slot, or a placeholder when it is not decided yet.
@@ -2051,12 +2153,12 @@ components:
         seed: { type: integer, nullable: true, description: "League position it entered the playoff with." }
         pair_id: { type: integer, nullable: true }
         name: { type: string, description: "Pair name, or its two players as \"A / B\"." }
-        placeholder: { type: string, description: "Only on undecided slots, e.g. \"Ganador de Semifinal 1\"." }
+        placeholder: { type: string, description: "Only on undecided slots, e.g. \"Ganador de Semifinal 1\", or \"Exenta\" for a first-round bye (whose winner_side is 1)." }
 
     PlayoffBracket:
       type: object
       properties:
-        size: { type: integer, enum: [4, 8] }
+        size: { type: integer, description: "Bracket size: a power of two from 2 to 32." }
         champion:
           type: object
           nullable: true
@@ -2069,7 +2171,7 @@ components:
             type: object
             properties:
               phase_id: { type: integer }
-              name: { type: string, description: "Cuartos de final, Semifinales or Final." }
+              name: { type: string, description: "Dieciseisavos, Octavos o Cuartos de final, Semifinales or Final." }
               matches:
                 type: array
                 items:

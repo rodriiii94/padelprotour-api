@@ -13,31 +13,39 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Playoff opcional al final de una liga de pareja fija: eliminatorias a partido único entre
- * las mejores de la clasificación. Cada ronda es una fase `elimination_round` (sus partidos no
- * suman puntos de liga) y cada partido guarda su hueco en la ronda (`bracket_position`).
+ * Cuadro de eliminatorias a partido único: el playoff opcional de una liga y el cuadro de un
+ * torneo. Cada ronda es una fase `elimination_round` (sus partidos no suman puntos de liga) y
+ * cada partido guarda su hueco en la ronda (`bracket_position`). El orden de cabezas de serie
+ * se guarda en `bracket_seeds`; si no hay parejas para llenar el cuadro, las mejores pasan
+ * exentas a la segunda ronda.
  */
 trait HasPlayoff
 {
     public const PLAYOFF_PHASE_TYPE = 'elimination_round';
 
-    /** Parejas que pueden entrar al playoff. */
+    /** Parejas que pueden entrar al playoff de una liga. */
     public const PLAYOFF_SIZES = [4, 8];
 
-    /**
-     * Cabezas de serie de cada hueco de la primera ronda, de dos en dos: así el 1 y el 2 solo
-     * pueden cruzarse en la final.
-     */
-    private const PLAYOFF_SEEDING = [
-        4 => [1, 4, 2, 3],
-        8 => [1, 8, 4, 5, 2, 7, 3, 6],
-    ];
+    /** Máximo de parejas en un cuadro. */
+    public const BRACKET_MAX_PAIRS = 32;
 
     /** Nombre de cada ronda según los partidos que tiene. */
-    private const PLAYOFF_ROUND_NAMES = [4 => 'Cuartos de final', 2 => 'Semifinales', 1 => 'Final'];
+    private const BRACKET_ROUND_NAMES = [
+        16 => 'Dieciseisavos de final',
+        8 => 'Octavos de final',
+        4 => 'Cuartos de final',
+        2 => 'Semifinales',
+        1 => 'Final',
+    ];
 
     /** Nombre de un partido de esa ronda, para "Ganador de Semifinal 2". */
-    private const PLAYOFF_MATCH_NAMES = [4 => 'Cuarto de final', 2 => 'Semifinal', 1 => 'Final'];
+    private const BRACKET_MATCH_NAMES = [
+        16 => 'Dieciseisavo de final',
+        8 => 'Octavo de final',
+        4 => 'Cuarto de final',
+        2 => 'Semifinal',
+        1 => 'Final',
+    ];
 
     public function hasPlayoff(): bool
     {
@@ -53,13 +61,17 @@ trait HasPlayoff
     }
 
     /**
-     * Crea el cuadro con las `$size` primeras de la clasificación final (todos los partidos de
-     * liga deben tener resultado confirmado) y los partidos de la primera ronda. Las rondas siguientes se crean vacías y se van llenando con los ganadores.
+     * Playoff de una liga: las `$size` primeras de la clasificación final (todos los partidos
+     * de liga con resultado confirmado).
      *
      * @throws ValidationException
      */
     public function createPlayoff(int $size): void
     {
+        if ($this->competition->type !== 'league') {
+            throw ValidationException::withMessages(['playoff' => ['El playoff es para ligas; los torneos generan su propio cuadro.']]);
+        }
+
         if (! in_array($this->registration_mode, [null, 'fixed_pair'], true)) {
             throw ValidationException::withMessages(['playoff' => ['El playoff es solo para categorías de pareja fija.']]);
         }
@@ -92,33 +104,7 @@ trait HasPlayoff
             ]]);
         }
 
-        $pairs = Pair::query()->whereKey($seededPairIds->take($size))->get()->keyBy('id');
-        $firstOrder = (int) $this->phases()->max('order') + 1;
-
-        DB::transaction(function () use ($size, $seededPairIds, $pairs, $firstOrder): void {
-            $matchesInRound = intdiv($size, 2);
-            $order = $firstOrder;
-            $firstRound = null;
-
-            while ($matchesInRound >= 1) {
-                $phase = $this->phases()->create([
-                    'type' => self::PLAYOFF_PHASE_TYPE,
-                    'name' => self::PLAYOFF_ROUND_NAMES[$matchesInRound],
-                    'order' => $order++,
-                ]);
-                $firstRound ??= $phase;
-                $matchesInRound = intdiv($matchesInRound, 2);
-            }
-
-            foreach (array_chunk(self::PLAYOFF_SEEDING[$size], 2) as $position => [$seed1, $seed2]) {
-                $this->createPlayoffMatch(
-                    $firstRound,
-                    $position,
-                    $pairs[$seededPairIds[$seed1 - 1]],
-                    $pairs[$seededPairIds[$seed2 - 1]],
-                );
-            }
-        });
+        $this->createBracket($seededPairIds->take($size)->all());
     }
 
     /**
@@ -129,56 +115,89 @@ trait HasPlayoff
     public function deletePlayoff(): void
     {
         $phaseIds = $this->playoffPhases()->pluck('id');
+        $this->ensureNoResults($phaseIds, 'playoff', 'El playoff ya tiene resultados: no se puede borrar.');
 
-        if (PadelMatch::query()->whereIn('phase_id', $phaseIds)->where('status', '!=', 'scheduled')->exists()) {
-            throw ValidationException::withMessages(['playoff' => ['El playoff ya tiene resultados: no se puede borrar.']]);
-        }
-
-        Phase::query()->whereKey($phaseIds)->delete();
+        DB::transaction(function () use ($phaseIds): void {
+            Phase::query()->whereKey($phaseIds)->delete();
+            $this->forceFill(['bracket_seeds' => null])->save();
+        });
     }
 
     /**
-     * Si el otro cruce de la misma eliminatoria ya está decidido, crea el partido de la ronda
-     * siguiente con los dos ganadores (el del hueco par, en el lado 1). Idempotente.
+     * Crea el cuadro para estas parejas, en orden de cabeza de serie, con una fase por ronda y
+     * los partidos que ya se pueden jugar. Las exentas se colocan directamente en su cruce de
+     * la ronda siguiente.
+     *
+     * @param  list<int>  $seededPairIds
      */
-    public function advancePlayoff(PadelMatch $match): void
+    public function createBracket(array $seededPairIds): void
     {
-        $nextPhase = $this->phases()
-            ->where('type', self::PLAYOFF_PHASE_TYPE)
-            ->where('order', '>', $match->phase->order)
-            ->orderBy('order')
-            ->first();
+        $size = self::bracketSizeFor(count($seededPairIds));
+        $pairs = Pair::query()->whereKey($seededPairIds)->get()->keyBy('id');
+        $firstOrder = (int) $this->phases()->max('order') + 1;
 
-        if ($nextPhase === null || $match->bracket_position === null) {
-            return;
-        }
+        DB::transaction(function () use ($size, $seededPairIds, $pairs, $firstOrder): void {
+            $this->forceFill(['bracket_seeds' => array_values($seededPairIds)])->save();
 
-        $siblingPosition = $match->bracket_position ^ 1;
-        $sibling = $match->phase->matches()->where('bracket_position', $siblingPosition)->first();
+            for ($matches = intdiv($size, 2), $order = $firstOrder; $matches >= 1; $matches = intdiv($matches, 2)) {
+                $this->phases()->create([
+                    'type' => self::PLAYOFF_PHASE_TYPE,
+                    'name' => self::BRACKET_ROUND_NAMES[$matches],
+                    'order' => $order++,
+                ]);
+            }
 
-        if ($sibling?->status !== 'completed') {
-            return;
-        }
+            $firstRound = $this->playoffPhases()->first();
 
-        [$first, $second] = $match->bracket_position < $siblingPosition ? [$match, $sibling] : [$sibling, $match];
+            foreach (array_chunk(self::seedingOrder($size), 2) as $position => [$seed1, $seed2]) {
+                if ($seed2 <= count($seededPairIds)) {
+                    $this->createBracketMatch($firstRound, $position, $pairs[$seededPairIds[$seed1 - 1]], $pairs[$seededPairIds[$seed2 - 1]]);
+                }
+            }
 
-        try {
-            // Transacción propia (un savepoint si ya hay una abierta): en PostgreSQL, un choque
-            // con el índice único dejaría abortada la transacción de quien llama.
-            DB::transaction(fn () => $this->createPlayoffMatch(
-                $nextPhase,
-                intdiv($match->bracket_position, 2),
-                $first->winningPair(),
-                $second->winningPair(),
-            ));
-        } catch (UniqueConstraintViolationException) {
-            // El otro resultado se confirmó a la vez y ya creó este cruce.
+            $this->advanceBracket();
+        });
+    }
+
+    /**
+     * Crea los partidos de la ronda siguiente cuyas dos parejas ya se conocen (ganaron su cruce
+     * o pasaron exentas). Idempotente: se llama cada vez que se confirma un resultado del cuadro.
+     */
+    public function advanceBracket(): void
+    {
+        $phases = $this->playoffPhases()->load('matches');
+
+        for ($round = 0; $round < $phases->count() - 1; $round++) {
+            $next = $phases[$round + 1];
+            $taken = $next->matches->pluck('bracket_position')->all();
+
+            for ($position = 0; $position < intdiv($this->bracketSize(), 2 ** ($round + 2)); $position++) {
+                if (in_array($position, $taken, true)) {
+                    continue;
+                }
+
+                $side1 = $this->slotWinner($phases, $round, $position * 2);
+                $side2 = $this->slotWinner($phases, $round, $position * 2 + 1);
+
+                if ($side1 === null || $side2 === null) {
+                    continue;
+                }
+
+                try {
+                    // Transacción propia (un savepoint si ya hay una abierta): en PostgreSQL, un
+                    // choque con el índice único dejaría abortada la transacción de quien llama.
+                    DB::transaction(fn () => $this->createBracketMatch($next, $position, $side1, $side2));
+                } catch (UniqueConstraintViolationException) {
+                    // Otro resultado confirmado a la vez ya creó este cruce.
+                }
+            }
         }
     }
 
     /**
      * El cuadro completo para pintarlo: cada ronda con todos sus huecos, los aún sin partido
-     * con el texto de quién llegará ("Ganador de Semifinal 1"), y el campeón si ya lo hay.
+     * con la pareja que ya se ha clasificado o el texto de quién llegará ("Ganador de
+     * Semifinal 1"), las exentas, y el campeón si ya lo hay.
      *
      * @return array{size: int, champion: array{pair_id: int, name: string}|null, rounds: list<array<string, mixed>>}
      */
@@ -189,31 +208,42 @@ trait HasPlayoff
             'matches.side1Player1:id,name', 'matches.side1Player2:id,name',
             'matches.side2Player1:id,name', 'matches.side2Player2:id,name',
         ]);
-        $size = 2 ** $phases->count();
-        $seeds = $this->playoffSeeds($phases->first(), $size);
+        $size = $this->bracketSize();
+        $seedOf = array_flip($this->seedList());
+        $seedOrder = self::seedingOrder($size);
+        $pairs = Pair::query()->whereKey($this->seedList())->with('player1:id,name', 'player2:id,name')->get()->keyBy('id');
         $previous = null;
         $rounds = [];
 
-        foreach ($phases as $phase) {
-            $slots = intdiv($size, 2 ** (count($rounds) + 1));
+        foreach ($phases as $roundIndex => $phase) {
             $matches = $phase->matches->keyBy('bracket_position');
             $round = ['phase_id' => $phase->id, 'name' => $phase->name, 'matches' => []];
 
-            for ($position = 0; $position < $slots; $position++) {
+            for ($position = 0; $position < intdiv($size, 2 ** ($roundIndex + 1)); $position++) {
                 $match = $matches[$position] ?? null;
+                $isBye = $roundIndex === 0 && $match === null && $seedOrder[$position * 2 + 1] > count($this->seedList());
+
                 $round['matches'][] = [
                     'position' => $position,
                     'match_id' => $match?->id,
                     'status' => $match?->status,
-                    'winner_side' => $match?->status === 'completed' ? $match->winner_side : null,
+                    'winner_side' => $isBye ? 1 : ($match?->status === 'completed' ? $match->winner_side : null),
                     'scheduled_at' => $match?->scheduled_at,
-                    'score' => $match ? $this->playoffScore($match) : null,
-                    'sides' => $match
-                        ? [$this->playoffSide($match->sidePair(1), $seeds), $this->playoffSide($match->sidePair(2), $seeds)]
-                        : [
-                            $this->feederSide($previous, $position * 2, $seeds),
-                            $this->feederSide($previous, $position * 2 + 1, $seeds),
+                    'score' => $match ? $this->bracketScore($match) : null,
+                    'sides' => match (true) {
+                        $match !== null => [
+                            $this->bracketSide($match->sidePair(1), $seedOf),
+                            $this->bracketSide($match->sidePair(2), $seedOf),
                         ],
+                        $isBye => [
+                            $this->bracketSide($pairs[$this->seedList()[$seedOrder[$position * 2] - 1]] ?? null, $seedOf),
+                            ['placeholder' => 'Exenta'],
+                        ],
+                        default => [
+                            $this->feederSide($previous, $position * 2),
+                            $this->feederSide($previous, $position * 2 + 1),
+                        ],
+                    },
                 ];
             }
 
@@ -226,12 +256,87 @@ trait HasPlayoff
 
         return [
             'size' => $size,
-            'champion' => $champion ? ['pair_id' => $champion['pair_id'], 'name' => $champion['name']] : null,
+            'champion' => isset($champion['pair_id']) ? ['pair_id' => $champion['pair_id'], 'name' => $champion['name']] : null,
             'rounds' => $rounds,
         ];
     }
 
-    private function createPlayoffMatch(Phase $phase, int $position, Pair $side1, Pair $side2): PadelMatch
+    /**
+     * Que ningún partido de esas fases tenga resultado (propuesto o confirmado).
+     *
+     * @param  Collection<int, int>  $phaseIds
+     *
+     * @throws ValidationException
+     */
+    protected function ensureNoResults(Collection $phaseIds, string $errorKey, string $message): void
+    {
+        $hasResults = PadelMatch::query()->whereIn('phase_id', $phaseIds)->where('status', '!=', 'scheduled')->exists();
+
+        if ($hasResults) {
+            throw ValidationException::withMessages([$errorKey => [$message]]);
+        }
+    }
+
+    /** Potencia de dos en la que caben `$pairs` parejas. */
+    private static function bracketSizeFor(int $pairs): int
+    {
+        return max(2, 2 ** (int) ceil(log($pairs, 2)));
+    }
+
+    private function bracketSize(): int
+    {
+        return self::bracketSizeFor(count($this->seedList()));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function seedList(): array
+    {
+        return array_values($this->bracket_seeds ?? []);
+    }
+
+    /**
+     * Cabeza de serie de cada hueco de la primera ronda, de dos en dos: la 1 y la 2 solo pueden
+     * cruzarse en la final, y las mejores se enfrentan a los huecos vacíos (exentas).
+     *
+     * @return list<int>
+     */
+    private static function seedingOrder(int $size): array
+    {
+        $order = [1, 2];
+
+        while (count($order) < $size) {
+            $slots = count($order) * 2;
+            $order = collect($order)->flatMap(fn (int $seed) => [$seed, $slots + 1 - $seed])->all();
+        }
+
+        return $order;
+    }
+
+    /**
+     * Quién sale de un hueco: el ganador de su partido o, en la primera ronda, la exenta.
+     *
+     * @param  Collection<int, Phase>  $phases
+     */
+    private function slotWinner(Collection $phases, int $round, int $position): ?Pair
+    {
+        if ($round === 0) {
+            $order = self::seedingOrder($this->bracketSize());
+            $seed1 = $order[$position * 2];
+            $seed2 = $order[$position * 2 + 1];
+
+            if ($seed2 > count($this->seedList())) {
+                return Pair::find($this->seedList()[$seed1 - 1]);
+            }
+        }
+
+        $match = $phases[$round]->matches->firstWhere('bracket_position', $position);
+
+        return $match?->status === 'completed' ? $match->winningPair() : null;
+    }
+
+    private function createBracketMatch(Phase $phase, int $position, Pair $side1, Pair $side2): PadelMatch
     {
         return $phase->matches()->create([
             'bracket_position' => $position,
@@ -244,44 +349,26 @@ trait HasPlayoff
     }
 
     /**
-     * Cabeza de serie de cada pareja, según su hueco en la primera ronda.
-     *
-     * @return array<int, int> id de pareja => cabeza de serie
-     */
-    private function playoffSeeds(Phase $firstRound, int $size): array
-    {
-        $seeds = [];
-
-        foreach ($firstRound->matches as $match) {
-            $seeds[$match->sidePair(1)?->id] = self::PLAYOFF_SEEDING[$size][$match->bracket_position * 2];
-            $seeds[$match->sidePair(2)?->id] = self::PLAYOFF_SEEDING[$size][$match->bracket_position * 2 + 1];
-        }
-
-        return $seeds;
-    }
-
-    /**
-     * @param  array<int, int>  $seeds
+     * @param  array<int, int>  $seedOf  id de pareja => posición en `bracket_seeds` (desde 0)
      * @return array{seed: int|null, pair_id: int|null, name: string}
      */
-    private function playoffSide(?Pair $pair, array $seeds): array
+    private function bracketSide(?Pair $pair, array $seedOf): array
     {
         return [
-            'seed' => $pair ? ($seeds[$pair->id] ?? null) : null,
+            'seed' => $pair && isset($seedOf[$pair->id]) ? $seedOf[$pair->id] + 1 : null,
             'pair_id' => $pair?->id,
             'name' => $pair?->displayName() ?? 'Pareja desconocida',
         ];
     }
 
     /**
-     * Hueco de un partido que aún no existe: si su cruce de origen ya tiene ganador, esa pareja;
-     * si no, "Ganador de …".
+     * Hueco de un partido que aún no existe: si su cruce de origen ya tiene ganador (o es una
+     * exenta), esa pareja; si no, "Ganador de …".
      *
      * @param  array<string, mixed>|null  $previousRound
-     * @param  array<int, int>  $seeds
      * @return array<string, mixed>
      */
-    private function feederSide(?array $previousRound, int $feederPosition, array $seeds): array
+    private function feederSide(?array $previousRound, int $feederPosition): array
     {
         $feeder = $previousRound['matches'][$feederPosition] ?? null;
 
@@ -290,13 +377,13 @@ trait HasPlayoff
         }
 
         $matchesInRound = count($previousRound['matches'] ?? []);
-        $matchName = self::PLAYOFF_MATCH_NAMES[$matchesInRound] ?? 'la ronda anterior';
+        $matchName = self::BRACKET_MATCH_NAMES[$matchesInRound] ?? 'la ronda anterior';
         $label = $matchesInRound > 1 ? "{$matchName} ".($feederPosition + 1) : $matchName;
 
         return ['placeholder' => "Ganador de {$label}"];
     }
 
-    private function playoffScore(PadelMatch $match): ?string
+    private function bracketScore(PadelMatch $match): ?string
     {
         $score = $match->matchSets->sortBy('set_number')
             ->map(fn (MatchSet $set) => "{$set->side1_games}-{$set->side2_games}")

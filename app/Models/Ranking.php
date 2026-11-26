@@ -51,7 +51,34 @@ class Ranking extends Model
             ->with('matchSets')
             ->get();
 
-        $stats = self::zeroStatsForRegistered($category, $usesPlayer);
+        $ordered = self::standings($matches, self::confirmedEntrantIds($category, $usesPlayer), $usesPlayer);
+        $calculatedAt = now();
+
+        return DB::transaction(function () use ($category, $ordered, $calculatedAt, $usesPlayer) {
+            $category->rankings()->delete();
+
+            return collect($ordered)->values()->map(fn (array $entry, int $index) => $category->rankings()->create([
+                'pair_id' => $usesPlayer ? null : $entry['id'],
+                'player_id' => $usesPlayer ? $entry['id'] : null,
+                ...Arr::only($entry, self::STAT_KEYS),
+                'position' => $index + 1,
+                'calculated_at' => $calculatedAt,
+            ]));
+        });
+    }
+
+    /**
+     * Tabla ordenada de un conjunto de partidos completados: una entrada por pareja (o jugador)
+     * con sus estadísticas, aplicando los desempates. `$entrantIds` salen aunque no hayan jugado.
+     * La usan la clasificación de una categoría y las tablas de cada grupo de un torneo.
+     *
+     * @param  Collection<int, PadelMatch>  $matches  con `matchSets` cargados
+     * @param  list<int>  $entrantIds
+     * @return list<array<string, int>> cada entrada lleva `id` además de las estadísticas
+     */
+    public static function standings(Collection $matches, array $entrantIds, bool $usesPlayer): array
+    {
+        $stats = array_fill_keys($entrantIds, array_fill_keys(self::STAT_KEYS, 0));
         $headToHead = [];
         $pairCache = [];
 
@@ -59,8 +86,7 @@ class Ranking extends Model
             $side1Keys = self::sideKeys($match, 1, $usesPlayer, $pairCache);
             $side2Keys = self::sideKeys($match, 2, $usesPlayer, $pairCache);
 
-            // Lado sin pareja registrada identificable: se omite del cálculo
-            // (ver limitación documentada en el plan de implementación).
+            // Lado sin pareja registrada identificable: se omite del cálculo.
             if ($side1Keys === [] || $side2Keys === []) {
                 continue;
             }
@@ -86,20 +112,7 @@ class Ranking extends Model
             }
         }
 
-        $ordered = self::orderEntities($stats, $headToHead);
-        $calculatedAt = now();
-
-        return DB::transaction(function () use ($category, $ordered, $calculatedAt, $usesPlayer) {
-            $category->rankings()->delete();
-
-            return collect($ordered)->values()->map(fn (array $entry, int $index) => $category->rankings()->create([
-                'pair_id' => $usesPlayer ? null : $entry['id'],
-                'player_id' => $usesPlayer ? $entry['id'] : null,
-                ...Arr::only($entry, self::STAT_KEYS),
-                'position' => $index + 1,
-                'calculated_at' => $calculatedAt,
-            ]));
-        });
+        return self::orderEntities($stats, $headToHead);
     }
 
     /**
@@ -233,19 +246,18 @@ class Ranking extends Model
     }
 
     /**
-     * Los inscritos confirmados de la categoría, todos a cero: así salen en la clasificación
-     * aunque todavía no hayan jugado.
+     * Los inscritos confirmados de la categoría: salen en la clasificación aunque todavía no
+     * hayan jugado.
      *
-     * @return array<int, array<string, int>>
+     * @return list<int>
      */
-    private static function zeroStatsForRegistered(Category $category, bool $usesPlayer): array
+    private static function confirmedEntrantIds(Category $category, bool $usesPlayer): array
     {
         return $category->registrations()
             ->where('status', 'confirmed')
             ->whereNotNull($usesPlayer ? 'player_id' : 'pair_id')
             ->orderBy('id')
             ->pluck($usesPlayer ? 'player_id' : 'pair_id')
-            ->mapWithKeys(fn (int $id) => [$id => array_fill_keys(self::STAT_KEYS, 0)])
             ->all();
     }
 

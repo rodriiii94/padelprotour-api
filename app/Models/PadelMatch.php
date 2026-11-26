@@ -74,11 +74,18 @@ class PadelMatch extends Model
 
     protected static function booted(): void
     {
-        // Da igual por qué camino se confirme un resultado de playoff (lo confirma un rival, se
-        // confirma solo a las 48 h o lo anota el organizador): el ganador pasa de ronda.
+        // Da igual por qué camino se confirme un resultado (lo confirma un rival, se confirma
+        // solo a las 48 h o lo anota el organizador): en un cuadro el ganador pasa de ronda, y
+        // con el último partido de grupos de un torneo se crea el cuadro final.
         static::updated(function (PadelMatch $match): void {
-            if ($match->wasChanged('status') && $match->status === 'completed' && $match->bracket_position !== null) {
-                $match->phase->category->advancePlayoff($match);
+            if (! $match->wasChanged('status') || $match->status !== 'completed') {
+                return;
+            }
+
+            if ($match->bracket_position !== null) {
+                $match->phase->category->advanceBracket();
+            } elseif ($match->phase->type === Category::GROUP_PHASE_TYPE) {
+                $match->phase->category->advanceTournament();
             }
         });
     }

@@ -109,8 +109,8 @@ trait HasPlayerStats
     }
 
     /**
-     * Ganó la final de un playoff, o, en una categoría sin playoff, acabó primero en la
-     * clasificación de una competición ya terminada (habiendo jugado: los inscritos salen en
+     * Ganó la final de un cuadro (playoff de liga o torneo), o, en una liga sin playoff, acabó
+     * primero en la clasificación de una competición ya terminada (habiendo jugado: los inscritos salen en
      * la clasificación aunque no se llegue a jugar ningún partido). Nunca en una cancelada.
      */
     private function isChampion(): bool
@@ -145,6 +145,7 @@ trait HasPlayerStats
             ->where(fn ($query) => $query->where('player_id', $this->id)->orWhereIn('pair_id', $pairIds))
             ->whereDoesntHave('category.phases', fn ($query) => $query->where('type', Category::PLAYOFF_PHASE_TYPE))
             ->whereHas('category.competition', fn ($query) => $query
+                ->where('type', 'league')
                 ->whereNotNull('end_date')
                 ->where('end_date', '<', today())
                 ->whereNull('cancelled_at'))

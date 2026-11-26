@@ -101,7 +101,7 @@ class Phase extends Model
      * @param  array<int, int>  $ids
      * @return array<int, array<int, array{0: int|null, 1: int|null}>>
      */
-    private static function roundRobinRounds(array $ids): array
+    public static function roundRobinRounds(array $ids): array
     {
         if (count($ids) % 2 !== 0) {
             $ids[] = null;

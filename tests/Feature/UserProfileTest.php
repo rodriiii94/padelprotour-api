@@ -194,12 +194,12 @@ test('playing ten matches unlocks its achievement', function () {
     expect($json['achievements'])->toContain('matches_10')->not->toContain('first_win');
 });
 
-test('finishing first in a category of a finished competition makes you a champion', function () {
+test('finishing first in a finished league makes you a champion', function () {
     Sanctum::actingAs(User::factory()->create());
     $player = User::factory()->create();
     $pair = Pair::factory()->create(['player1_id' => $player->id]);
 
-    $finished = Competition::factory()->create(['end_date' => now()->subWeek()]);
+    $finished = Competition::factory()->create(['type' => 'league', 'end_date' => now()->subWeek()]);
     Ranking::factory()->create([
         'category_id' => Category::factory()->create(['competition_id' => $finished->id])->id,
         'pair_id' => $pair->id,

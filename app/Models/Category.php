@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasPlayoff;
+use App\Models\Concerns\HasTournament;
 use Database\Factories\CategoryFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,6 +18,18 @@ class Category extends Model
     use HasFactory;
 
     use HasPlayoff;
+    use HasTournament;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'bracket_seeds' => 'array',
+            'draw_seeds' => 'array',
+        ];
+    }
 
     public function competition(): BelongsTo
     {
