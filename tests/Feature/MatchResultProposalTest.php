@@ -161,23 +161,23 @@ test('a proposed result does not count for stats until it is confirmed', functio
     expect($a1->fresh()->playerSummary()['stats']['wins'])->toBe(1);
 });
 
-test('a proposed result is confirmed automatically after 48 hours without a rival answering', function () {
+test('a proposed result is confirmed automatically after 12 hours without a rival answering', function () {
     ['match' => $match, 'a1' => $a1] = scheduledMatch();
     Sanctum::actingAs($a1);
     postJson("/api/matches/{$match->id}/result-proposal", wonInTwoSets())->assertCreated();
     $proposedAt = $match->fresh()->result_proposed_at;
 
-    $this->travelTo($proposedAt->copy()->addHours(47));
+    $this->travelTo($proposedAt->copy()->addHours(11));
     $this->artisan('matches:auto-confirm-results')->assertSuccessful();
     expect($match->fresh()->status)->toBe('pending_validation');
 
-    $this->travelTo($proposedAt->copy()->addHours(48));
+    $this->travelTo($proposedAt->copy()->addHours(12));
     $this->artisan('matches:auto-confirm-results')->assertSuccessful();
     expect($match->fresh()->status)->toBe('completed')->and($match->fresh()->winner_side)->toBe(1);
     expect($a1->fresh()->playerSummary()['stats']['wins'])->toBe(1);
 });
 
-test('a rejected proposal starts a fresh 48 hour clock when proposed again', function () {
+test('a rejected proposal starts a fresh 12 hour clock when proposed again', function () {
     ['match' => $match, 'a1' => $a1, 'b1' => $b1] = scheduledMatch();
     Sanctum::actingAs($a1);
     postJson("/api/matches/{$match->id}/result-proposal", wonInTwoSets())->assertCreated();
@@ -187,11 +187,11 @@ test('a rejected proposal starts a fresh 48 hour clock when proposed again', fun
     postJson("/api/matches/{$match->id}/result-proposal/reject")->assertOk();
     expect($match->fresh()->result_proposed_at)->toBeNull();
 
-    $this->travelTo($first->copy()->addHours(30));
+    $this->travelTo($first->copy()->addHours(6));
     Sanctum::actingAs($a1);
     postJson("/api/matches/{$match->id}/result-proposal", wonInTwoSets())->assertCreated();
 
-    $this->travelTo($first->copy()->addHours(60));
+    $this->travelTo($first->copy()->addHours(14));
     $this->artisan('matches:auto-confirm-results')->assertSuccessful();
     expect($match->fresh()->status)->toBe('pending_validation');
 });

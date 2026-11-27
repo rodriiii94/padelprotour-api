@@ -9,7 +9,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('matches:auto-confirm-results')]
-#[Description('Confirma los resultados propuestos que llevan más de 48 h sin que un rival los valide')]
+#[Description('Confirma los resultados propuestos que llevan más de 12 h sin que un rival los valide')]
 class AutoConfirmProposedResults extends Command
 {
     public function handle(): int

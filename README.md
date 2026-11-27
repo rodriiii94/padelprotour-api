@@ -23,7 +23,7 @@ Backend de **PadelProTour**, una plataforma para organizar ligas y torneos de p�
 - Competiciones (torneos y ligas) públicas o **privadas con enlace de invitación**; categorías, parejas e inscripciones (pareja fija o jugador individual con rotación).
 - **Circuitos** tipo Premier Padel: torneos de cuadro con inscripción por parejas hasta una fecha límite (el compañero acepta la invitación), sorteo al azar con exentas, puntos por ronda alcanzada (Major y Master Final dobles, tabla editable) y clasificación general por jugador; retiradas en el cuadro.
 - Calendario round-robin automático (ida o ida y vuelta, con bye si el número de parejas es impar) y emparejamientos de jornada.
-- **Resultados propuestos por los jugadores** y confirmados por un rival (o solos a las 48 h); clasificación con desempates.
+- **Resultados propuestos por los jugadores** y confirmados por un rival (o solos a las 12 h); clasificación con desempates.
 - **Reserva de pista** de cada partido: día/hora, club, pista y enlace al partido de Playtomic.
 - Perfiles públicos de jugador (sin email), foto de perfil, estadísticas, logros y seguidores.
 - Chat de competición (WebSocket) y chat de partido.

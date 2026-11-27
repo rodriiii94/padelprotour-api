@@ -32,7 +32,7 @@ use Illuminate\Validation\ValidationException;
 class PadelMatch extends Model
 {
     /** Horas que un resultado propuesto espera a un rival antes de confirmarse solo. */
-    public const AUTO_CONFIRM_HOURS = 48;
+    public const AUTO_CONFIRM_HOURS = 12;
 
     /** Forma de los sets al proponer un resultado (la API y el MCP validan lo mismo). */
     public const PROPOSAL_RULES = [
@@ -82,7 +82,7 @@ class PadelMatch extends Model
         });
 
         // Da igual por qué camino se confirme un resultado (lo confirma un rival, se confirma
-        // solo a las 48 h o lo anota el organizador): en un cuadro el ganador pasa de ronda, y
+        // solo a las 12 h o lo anota el organizador): en un cuadro el ganador pasa de ronda, y
         // con el último partido de grupos de un torneo se crea el cuadro final.
         static::updated(function (PadelMatch $match): void {
             if (! $match->wasChanged('status') || $match->status !== 'completed') {

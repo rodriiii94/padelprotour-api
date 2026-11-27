@@ -1210,7 +1210,7 @@ paths:
         sets are stored and the match moves to `pending_validation`
         (`winner_side` set, `result_proposed_by` = caller). Rankings and stats
         only count `completed` matches, so nothing changes until it is
-        confirmed, or 48 hours pass without an answer (then it is confirmed
+        confirmed, or 12 hours pass without an answer (then it is confirmed
         automatically). 422 if the match is already completed or pending.
       requestBody:
         required: true
@@ -1481,7 +1481,7 @@ paths:
         Fixed-pair categories only. Takes the top `size` pairs of the freshly recalculated
         standings into single-match knockout rounds (1v4, 2v3 / 1v8, 4v5, 2v7, 3v6), creates
         one elimination_round phase per round after the league phases and the first-round
-        matches. Results are proposed and confirmed like any match (including the 48 h
+        matches. Results are proposed and confirmed like any match (including the 12 h
         auto-confirmation); when both matches feeding a slot are completed, the next-round
         match is created with the two winners. Playoff matches do not add league points, and
         the final's winner is the category champion. 422 if the league is not over (any
@@ -2195,7 +2195,7 @@ components:
             result_proposed_by: { type: integer, nullable: true, description: "Player who proposed the result while status is pending_validation; null otherwise." }
             club: { type: string, nullable: true, description: "Club where the court is booked. Set via PUT /matches/{match}/booking." }
             playtomic_url: { type: string, nullable: true, description: "https link to the match in Playtomic (only opened, never fetched). Set via PUT /matches/{match}/booking." }
-            result_proposed_at: { type: string, format: date-time, nullable: true, description: "When the result was proposed. 48 hours later, if nobody confirmed or rejected it, it is confirmed automatically (hourly job)." }
+            result_proposed_at: { type: string, format: date-time, nullable: true, description: "When the result was proposed. 12 hours later, if nobody confirmed or rejected it, it is confirmed automatically (hourly job)." }
             side1_player1:
               allOf: [{ $ref: "#/components/schemas/PublicUserSummary" }]
               description: Present on GET /phases/{phase}/matches, GET /matches/{match}, the Phase.matches embedded in round-robin generation, and the result-proposal responses — not on the POST/PUT responses.

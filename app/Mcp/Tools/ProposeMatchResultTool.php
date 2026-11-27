@@ -14,7 +14,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 
 #[Name('propose_match_result')]
-#[Description('Propone el resultado de un partido en el que juego. Los juegos van desde el punto de vista del lado 1 contra el lado 2 (ver side1/side2 en list_my_matches). Queda pendiente hasta que un rival lo confirme; si nadie responde en 48 horas, se confirma solo.')]
+#[Description('Propone el resultado de un partido en el que juego. Los juegos van desde el punto de vista del lado 1 contra el lado 2 (ver side1/side2 en list_my_matches). Queda pendiente hasta que un rival lo confirme; si nadie responde en 12 horas, se confirma solo.')]
 class ProposeMatchResultTool extends Tool
 {
     use PresentsMatches;

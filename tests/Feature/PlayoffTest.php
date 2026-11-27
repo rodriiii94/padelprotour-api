@@ -161,7 +161,7 @@ test('winners advance to the final once both semifinals are confirmed, best seed
         ->and(pairsOf($finalMatch))->toBe([$pairs[0]->id, $pairs[1]->id]);
 });
 
-test('results confirmed automatically after 48 hours also advance the winner', function () {
+test('results confirmed automatically after 12 hours also advance the winner', function () {
     ['organizer' => $organizer, 'category' => $category, 'pairs' => $pairs] = finishedLeague(4);
     Sanctum::actingAs($organizer);
     postJson("/api/categories/{$category->id}/playoff", ['size' => 4])->assertCreated();
@@ -174,7 +174,7 @@ test('results confirmed automatically after 48 hours also advance the winner', f
         'sets' => [['side1_games' => 2, 'side2_games' => 6], ['side1_games' => 3, 'side2_games' => 6]],
     ])->assertCreated();
 
-    $this->travel(49)->hours();
+    $this->travel(13)->hours();
     $this->artisan('matches:auto-confirm-results')->assertSuccessful();
 
     expect(pairsOf($final->matches()->sole()))->toBe([$pairs[0]->id, $pairs[2]->id]);
