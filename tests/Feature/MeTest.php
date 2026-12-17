@@ -60,6 +60,26 @@ test('my competitions includes organized and participated competitions, excludin
         ->not->toContain($unrelated->id);
 });
 
+test('my competitions flags which ones I play in, including those I organize and play', function () {
+    $user = User::factory()->create();
+
+    $organizedOnly = Competition::factory()->create(['organizer_id' => $user->id]);
+    $organizedAndPlaying = Competition::factory()->create(['organizer_id' => $user->id]);
+    $pair = Pair::factory()->create(['player1_id' => $user->id]);
+    Registration::factory()->create([
+        'category_id' => Category::factory()->create(['competition_id' => $organizedAndPlaying->id])->id,
+        'pair_id' => $pair->id,
+        'status' => 'confirmed',
+    ]);
+
+    Sanctum::actingAs($user);
+
+    $isPlaying = collect(getJson('/api/me/competitions')->assertOk()->json())->pluck('is_playing', 'id');
+
+    expect($isPlaying[$organizedOnly->id])->toBeFalse()
+        ->and($isPlaying[$organizedAndPlaying->id])->toBeTrue();
+});
+
 test('a cancelled competition still appears in my competitions', function () {
     $user = User::factory()->create();
     $organized = Competition::factory()->create(['organizer_id' => $user->id, 'cancelled_at' => now()]);

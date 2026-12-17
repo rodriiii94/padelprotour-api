@@ -18,6 +18,7 @@ security:
 tags:
   - name: Auth
   - name: Me
+  - name: Moderation
   - name: Pairs
   - name: Competitions
   - name: Categories
@@ -59,11 +60,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, email, password]
+              required: [name, email, password, accept_terms]
               properties:
                 name: { type: string, maxLength: 255 }
                 email: { type: string, format: email, maxLength: 255 }
                 password: { type: string, minLength: 8, maxLength: 255 }
+                accept_terms: { type: boolean, description: "Must be true: the user accepts the terms of use (records terms_accepted_at)." }
       responses:
         "201":
           description: Account created, unverified
@@ -423,6 +425,80 @@ paths:
         "204": { description: Not following }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /users/{user}/block:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [Moderation]
+      summary: Block a player
+      description: The caller stops seeing the player's chat messages (match and competition chats). Only affects the caller. Idempotent. 422 if you try to block yourself.
+      responses:
+        "204": { description: Blocked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Moderation]
+      summary: Unblock a player
+      description: Idempotent.
+      responses:
+        "204": { description: Not blocked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /users/{user}/report:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      tags: [Moderation]
+      summary: Report a player (e.g. offensive name, photo or bio)
+      description: Stores the report and emails the moderator (MODERATION_EMAIL), who reviews it within 24 hours. 10 per minute. 422 if you report yourself.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500, nullable: true }
+      responses:
+        "201": { description: Report received }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /match-messages/{message}/report:
+    parameters:
+      - name: message
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [Moderation]
+      summary: Report a match chat message
+      description: Only someone who can see the chat (the four players or the organizer) can report, and never their own message. A copy of the message is kept even if it is later deleted. Emails the moderator. 10 per minute.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500, nullable: true }
+      responses:
+        "201": { description: Report received }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /me/accept-terms:
+    post:
+      tags: [Moderation]
+      summary: Accept the terms of use
+      description: For accounts created before the terms existed or through Google/Apple. Keeps the first acceptance date. Returns the same user object as GET /me (with terms_accepted_at).
+      responses:
+        "200": { description: The current user }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /users/{user}/followers:
     parameters:
@@ -2000,6 +2076,7 @@ components:
         followers_count: { type: integer }
         following_count: { type: integer }
         is_following: { type: boolean, description: Whether the caller follows this player. }
+        is_blocked: { type: boolean, description: Whether the caller has blocked this player (their chat messages are hidden from the caller). }
 
     AuthToken:
       type: object

@@ -47,4 +47,9 @@ return [
         'client_ids' => array_filter(explode(',', (string) env('APPLE_CLIENT_IDS', ''))),
     ],
 
+    // Adónde llegan las denuncias de mensajes y perfiles (moderación, norma 1.2 de la App Store).
+    'moderation' => [
+        'email' => env('MODERATION_EMAIL'),
+    ],
+
 ];

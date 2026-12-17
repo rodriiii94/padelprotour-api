@@ -32,6 +32,9 @@ class AuthController extends Controller
             // k-anonimato (solo se manda un prefijo de su hash, nunca la contraseña) contra
             // haveibeenpwned.com; si la consulta falla, no bloquea el registro.
             'password' => ['required', Password::min(8)->max(255)->uncompromised()],
+            'accept_terms' => ['accepted'],
+        ], [
+            'accept_terms.accepted' => 'Tienes que aceptar las normas de uso.',
         ]);
 
         $user = User::create([
@@ -40,6 +43,7 @@ class AuthController extends Controller
             'password' => Hash::make($validated['password']),
             'email_verification_token' => Str::random(40),
         ]);
+        $user->forceFill(['terms_accepted_at' => now()])->save();
 
         $this->sendVerificationEmail($user);
 

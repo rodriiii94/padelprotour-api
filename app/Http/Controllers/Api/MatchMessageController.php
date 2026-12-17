@@ -11,13 +11,15 @@ class MatchMessageController extends Controller
 {
     /**
      * Mensajes del partido, los más recientes primero (30 por página); la app los
-     * muestra en orden cronológico y carga páginas más antiguas bajo demanda.
+     * muestra en orden cronológico y carga páginas más antiguas bajo demanda. Los de jugadores
+     * bloqueados por el usuario no se devuelven.
      */
-    public function index(PadelMatch $match)
+    public function index(Request $request, PadelMatch $match)
     {
         $this->authorize('chat', $match);
 
         return $match->messages()
+            ->whereNotIn('author_id', $request->user()->blockedUsers()->select('users.id'))
             ->with('author:id,name,level,club,city,avatar_color,avatar_emoji,avatar_path')
             ->latest('id')
             ->paginate(30)

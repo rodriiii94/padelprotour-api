@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\MatchResultController;
 use App\Http\Controllers\Api\MatchRetirementController;
 use App\Http\Controllers\Api\MatchSetController;
 use App\Http\Controllers\Api\MeController;
+use App\Http\Controllers\Api\ModerationController;
 use App\Http\Controllers\Api\PairController;
 use App\Http\Controllers\Api\PhaseController;
 use App\Http\Controllers\Api\PlayoffController;
@@ -42,6 +43,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/me/avatar', [AvatarController::class, 'store'])->middleware('throttle:20,1');
     Route::delete('/me/avatar', [AvatarController::class, 'destroy']);
     Route::post('/logout', [AuthController::class, 'logout']);
+    Route::post('/me/accept-terms', [ModerationController::class, 'acceptTerms']);
     Route::get('/me/registrations', [MeController::class, 'registrations']);
     Route::get('/me/competitions', [MeController::class, 'competitions']);
     Route::get('/me/clubs', [MeController::class, 'clubs']);
@@ -50,6 +52,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/users/{user}', [UserController::class, 'show']);
     Route::post('/users/{user}/follow', [UserController::class, 'follow']);
     Route::delete('/users/{user}/follow', [UserController::class, 'unfollow']);
+    Route::post('/users/{user}/block', [ModerationController::class, 'block']);
+    Route::delete('/users/{user}/block', [ModerationController::class, 'unblock']);
+    Route::post('/users/{user}/report', [ModerationController::class, 'reportUser'])->middleware('throttle:10,1');
     Route::get('/users/{user}/followers', [UserController::class, 'followers']);
     Route::get('/users/{user}/following', [UserController::class, 'following']);
 
@@ -84,6 +89,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/matches/{match}/messages', [MatchMessageController::class, 'index']);
     Route::post('/matches/{match}/messages', [MatchMessageController::class, 'store'])->middleware('throttle:60,1');
     Route::delete('/match-messages/{message}', [MatchMessageController::class, 'destroy']);
+    Route::post('/match-messages/{message}/report', [ModerationController::class, 'reportMessage'])->middleware('throttle:10,1');
     Route::put('/matches/{match}/booking', [MatchBookingController::class, 'update']);
     Route::post('/matches/{match}/result-proposal', [MatchResultController::class, 'propose']);
     Route::post('/matches/{match}/result-proposal/confirm', [MatchResultController::class, 'confirm']);

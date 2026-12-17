@@ -61,6 +61,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
             'name_changed_at' => 'datetime',
             'password' => 'hashed',
             'availability' => 'array',
@@ -130,6 +131,12 @@ class User extends Authenticatable
      *
      * @return BelongsToMany<User, $this>
      */
+    /** Jugadores que este usuario ha bloqueado: no ve sus mensajes. */
+    public function blockedUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'user_blocks', 'blocker_id', 'blocked_id')->withTimestamps();
+    }
+
     public function followers(): BelongsToMany
     {
         return $this->belongsToMany(self::class, 'follows', 'followed_id', 'follower_id')->withTimestamps();

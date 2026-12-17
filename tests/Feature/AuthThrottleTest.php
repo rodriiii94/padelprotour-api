@@ -22,7 +22,7 @@ test('login is rate limited after five failed attempts from the same email and i
 
 test('register is rate limited after five attempts from the same ip', function () {
     for ($i = 0; $i < 5; $i++) {
-        postJson('/api/register', [
+        postJson('/api/register', ['accept_terms' => true,
             'name' => 'Test',
             'email' => "test{$i}@example.com",
             'password' => 'password123',
@@ -30,7 +30,7 @@ test('register is rate limited after five attempts from the same ip', function (
         ])->assertCreated();
     }
 
-    postJson('/api/register', [
+    postJson('/api/register', ['accept_terms' => true,
         'name' => 'Test',
         'email' => 'test-overflow@example.com',
         'password' => 'password123',

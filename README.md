@@ -27,6 +27,7 @@ Backend de **PadelProTour**, una plataforma para organizar ligas y torneos de p�
 - **Reserva de pista** de cada partido: día/hora, club, pista y enlace al partido de Playtomic.
 - Perfiles públicos de jugador (sin email), foto de perfil, estadísticas, logros y seguidores.
 - Chat de competición (WebSocket) y chat de partido.
+- **Moderación** (norma 1.2 de la App Store): normas de uso que se aceptan al registrarse, bloquear jugadores (dejas de ver sus mensajes) y denunciar mensajes o perfiles; las denuncias llegan por email a `MODERATION_EMAIL`.
 - **Servidor MCP** con 6 herramientas (ver [más abajo](#servidor-mcp-usar-padelprotour-desde-claude)).
 
 ## Arquitectura

@@ -18,12 +18,24 @@ class MeController extends Controller
             ->get();
     }
 
+    /**
+     * Competiciones que organizo o en las que juego. `is_playing` distingue las que organizo
+     * y además juego (salen también en la vista de jugador) de las que solo organizo.
+     */
     public function competitions(Request $request)
     {
-        return Competition::relatedTo($request->user())
+        $user = $request->user();
+        $playingIn = Competition::query()
+            ->whereHas('categories.registrations', fn ($query) => $query->where('status', '!=', 'rejected')->forUser($user))
+            ->pluck('id')
+            ->flip();
+
+        return Competition::relatedTo($user)
             ->latest()
             ->get()
-            ->each->revealInviteTokenFor($request->user());
+            ->each(fn (Competition $competition) => $competition
+                ->revealInviteTokenFor($user)
+                ->setAttribute('is_playing', $playingIn->has($competition->id)));
     }
 
     /**

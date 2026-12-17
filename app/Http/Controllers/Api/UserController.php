@@ -41,6 +41,7 @@ class UserController extends Controller
             'followers_count' => $user->followers()->count(),
             'following_count' => $user->following()->count(),
             'is_following' => $request->user()->following()->whereKey($user->id)->exists(),
+            'is_blocked' => $request->user()->blockedUsers()->whereKey($user->id)->exists(),
         ];
     }
 

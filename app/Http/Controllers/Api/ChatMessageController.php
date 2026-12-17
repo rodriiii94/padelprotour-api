@@ -10,11 +10,16 @@ use Illuminate\Http\Request;
 
 class ChatMessageController extends Controller
 {
-    public function index(Competition $competition)
+    /** Los mensajes de jugadores bloqueados por el usuario no se devuelven. */
+    public function index(Request $request, Competition $competition)
     {
         $this->authorize('participate', $competition);
 
-        return $competition->chatMessages()->with('author:id,name')->latest()->paginate(30);
+        return $competition->chatMessages()
+            ->whereNotIn('author_id', $request->user()->blockedUsers()->select('users.id'))
+            ->with('author:id,name')
+            ->latest()
+            ->paginate(30);
     }
 
     public function store(Request $request, Competition $competition)

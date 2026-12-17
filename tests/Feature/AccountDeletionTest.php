@@ -58,7 +58,7 @@ test('a deleted account can no longer log in, and its email can register again',
 
     postJson('/api/login', ['email' => 'yo@example.test', 'password' => 'secret-pass', 'device_name' => 'x'])
         ->assertUnprocessable();
-    postJson('/api/register', ['name' => 'Yo Otra Vez', 'email' => 'yo@example.test', 'password' => 'secret-pass'])
+    postJson('/api/register', ['accept_terms' => true, 'name' => 'Yo Otra Vez', 'email' => 'yo@example.test', 'password' => 'secret-pass'])
         ->assertCreated();
 });
 
